@@ -1,0 +1,64 @@
+# F1 2026 Championship Predictor
+
+Ứng dụng dự đoán kết quả Giải vô địch F1 2026 bằng mô phỏng Monte Carlo. Dữ liệu lịch thi đấu, bảng xếp hạng và kết quả được lấy từ [Jolpica API](https://api.jolpi.ca/ergast/f1/2026/).
+
+## Tính năng
+
+- Hiển thị xác suất vô địch và xác suất kết thúc ở các vị trí đầu bảng.
+- Ước lượng điểm cuối mùa và phân bố điểm của từng tay đua.
+- Xem lịch sử vị trí, phong độ ước lượng và tỷ lệ DNF.
+- Tự nhận diện các chặng còn lại và chặng Sprint từ lịch thi đấu.
+- Điều chỉnh số lần mô phỏng, hệ số suy giảm phong độ, độ ngẫu nhiên và random seed.
+
+## Yêu cầu
+
+- Python 3.9 trở lên
+- Kết nối Internet để lấy dữ liệu từ Jolpica API
+
+## Cài đặt
+
+Tạo môi trường ảo và cài các thư viện cần thiết:
+
+```bash
+python -m venv .venv
+```
+
+Kích hoạt môi trường ảo:
+
+```bash
+# Windows PowerShell
+.\.venv\Scripts\Activate.ps1
+
+# macOS/Linux
+source .venv/bin/activate
+```
+
+Cài dependencies:
+
+```bash
+python -m pip install requests numpy pandas streamlit plotly
+```
+
+## Chạy ứng dụng web
+
+Từ thư mục dự án, chạy:
+
+```bash
+streamlit run app.py
+```
+
+Streamlit sẽ hiển thị địa chỉ để mở ứng dụng trong trình duyệt. Dữ liệu mùa giải được cache trong 30 phút; dùng nút tải lại ở thanh bên để làm mới dữ liệu.
+
+## Chạy dự đoán trên terminal
+
+```bash
+python predict_f1.py
+```
+
+Script tải dữ liệu mùa giải, chạy 20.000 mô phỏng theo cấu hình mặc định và in ra bảng xếp hạng dự đoán.
+
+## Cách mô phỏng
+
+Phong độ mỗi tay đua được ước lượng từ vị trí về đích ở các chặng đã diễn ra, trong đó kết quả gần đây có trọng số cao hơn. Tỷ lệ DNF được tính từ lịch sử kết quả. Với mỗi chặng còn lại, chương trình lấy mẫu hiệu suất ngẫu nhiên, mô phỏng DNF ở chặng đua chính, cộng điểm theo hệ thống điểm F1 và cập nhật số lần về nhất, nhì, ba để xử lý trường hợp bằng điểm.
+
+Tay đua không xuất hiện ở chặng đã có kết quả gần nhất được loại khỏi các lượt mô phỏng. Kết quả là ước lượng dựa trên dữ liệu và giả định hiện có, không phải dự đoán chắc chắn.
