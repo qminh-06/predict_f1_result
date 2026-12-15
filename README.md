@@ -1,6 +1,6 @@
-# F1 2026 Championship Predictor
+# F1 2027 Championship Predictor
 
-Ứng dụng dự đoán kết quả Giải vô địch F1 2026 bằng mô phỏng Monte Carlo. Dữ liệu lịch thi đấu, bảng xếp hạng và kết quả được lấy từ [Jolpica API](https://api.jolpi.ca/ergast/f1/2026/).
+Ứng dụng dự đoán kết quả Giải vô địch F1 2027 bằng Machine Learning kết hợp mô phỏng Monte Carlo. Dữ liệu lịch sử (2024–2026) và lịch thi đấu được lấy từ [Jolpica API](https://api.jolpi.ca/ergast/f1/).
 
 ## Tính năng
 
