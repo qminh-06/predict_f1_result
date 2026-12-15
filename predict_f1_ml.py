@@ -15,6 +15,7 @@ import pandas as pd
 
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
+from sklearn.inspection import permutation_importance
 from sklearn.metrics import mean_absolute_error, root_mean_squared_error, r2_score
 from sklearn.linear_model import LinearRegression, Ridge
 from sklearn.ensemble import (
@@ -163,10 +164,21 @@ def evaluate_models(train_df, test_df):
     res_df = pd.DataFrame(results).sort_values("MAE").reset_index(drop=True)
     return res_df, fitted
 
-def predict_2027_preseason(best_model, full_df):
+def get_feature_importance(model, X_test, y_test):
+    """Đo mức độ quan trọng của từng feature bằng Permutation Importance."""
+    perm = permutation_importance(model, X_test, y_test, n_repeats=10, random_state=42, n_jobs=-1)
+    return (
+        pd.DataFrame({"feature": FEATURE_COLS, "importance": perm.importances_mean})
+        .sort_values("importance", ascending=False)
+        .reset_index(drop=True)
+    )
+
+
+def predict_2027_preseason(best_model, full_df, rmse, n_sims=5000, seed=42):
     """
-    Dự đoán bảng xếp hạng Pre-season 2027 dựa trên phong độ cuối mùa 2026
-    và lịch thi đấu 2027 (nếu API đã có, mặc định 24 chặng nếu chưa có).
+    Dự đoán bảng xếp hạng Pre-season 2027:
+    - Kết hợp giá trị dự đoán từ ML với sai số RMSE để mô phỏng Monte Carlo xác suất vô địch & Top 3.
+    - Trả về cả bảng xếp hạng Tay đua (WDC) và Đội đua (WCC).
     """
     try:
         sched = get_json(f"https://api.jolpi.ca/ergast/f1/{TARGET_SEASON}.json")["RaceTable"]["Races"]
@@ -182,12 +194,16 @@ def predict_2027_preseason(best_model, full_df):
         .reset_index()
     )
 
-    standings = []
-    for _, row in latest_2026.iterrows():
-        # Giả lập dự đoán cho từng chặng của mùa 2027
+    drivers = latest_2026["driver"].tolist()
+    constructors = latest_2026["constructor"].tolist()
+    n_drv = len(drivers)
+
+    # Dự đoán vị trí trung bình của từng tay đua qua n_races chặng
+    base_pos = np.zeros((n_races, n_drv))
+    for i, (_, row) in enumerate(latest_2026.iterrows()):
         X_pred = pd.DataFrame([{
             "round": rnd,
-            "grid": row["drv_avg_pos_5"],  # ước lượng grid từ phong độ cuối 2026
+            "grid": row["drv_avg_pos_5"],
             "drv_avg_pos_5": row["drv_avg_pos_5"],
             "drv_avg_pts_5": row["drv_avg_pts_5"],
             "drv_dnf_rate_10": row["drv_dnf_rate_10"],
@@ -195,25 +211,37 @@ def predict_2027_preseason(best_model, full_df):
             "con_avg_pts_5": row["con_avg_pts_5"],
             "drv_circuit_avg_pos": row["drv_circuit_avg_pos"],
         } for rnd in range(1, n_races + 1)])
+        base_pos[:, i] = best_model.predict(X_pred)
 
-        pred_positions = best_model.predict(X_pred)
-        avg_pred_pos = float(np.mean(pred_positions))
+    # Mô phỏng Monte Carlo dựa trên độ bất định (RMSE) của mô hình ML
+    rng = np.random.default_rng(seed)
+    total_pts = np.zeros((n_sims, n_drv))
+    sims_idx = np.arange(n_sims)
 
-        # Quy đổi vị trí dự đoán trung bình sang điểm kỳ vọng mỗi chặng
-        rank_int = int(np.clip(round(avg_pred_pos), 1, 20))
-        pts_per_race = RACE_PTS[rank_int - 1] if rank_int <= len(RACE_PTS) else 0
-        standings.append({
-            "driver": row["driver"],
-            "constructor": row["constructor"],
-            "avg_pred_pos": round(avg_pred_pos, 2),
-            "est_2027_points": pts_per_race * n_races,
-        })
+    for rnd_idx in range(n_races):
+        noise = rng.normal(0, rmse, size=(n_sims, n_drv))
+        sim_pos = base_pos[rnd_idx][None, :] + noise
+        order = np.argsort(sim_pos, axis=1)  # vị trí nhỏ hơn = xếp trên
+        for rank, p in enumerate(RACE_PTS):
+            np.add.at(total_pts, (sims_idx, order[:, rank]), p)
 
-    return (
-        pd.DataFrame(standings)
-        .sort_values(["est_2027_points", "avg_pred_pos"], ascending=[False, True])
+    final_rank = (-total_pts).argsort(axis=1).argsort(axis=1) + 1
+    wdc_df = pd.DataFrame({
+        "driver": drivers,
+        "constructor": constructors,
+        "avg_pred_pos": np.round(base_pos.mean(axis=0), 2),
+        "exp_2027_points": np.round(total_pts.mean(axis=0), 1),
+        "P(WDC)": np.round((final_rank == 1).mean(axis=0), 3),
+        "P(Top3)": np.round((final_rank <= 3).mean(axis=0), 3),
+    }).sort_values("exp_2027_points", ascending=False).reset_index(drop=True)
+
+    wcc_df = (
+        wdc_df.groupby("constructor", as_index=False)["exp_2027_points"]
+        .sum()
+        .sort_values("exp_2027_points", ascending=False)
         .reset_index(drop=True)
     )
+    return wdc_df, wcc_df
 
 if __name__ == "__main__":
     print("Đang tải dữ liệu các mùa 2024-2026...")
@@ -230,12 +258,20 @@ if __name__ == "__main__":
     print(eval_table.to_string(index=False))
 
     best_name = eval_table.iloc[0]["model"]
-    print(f"\n-> Mô hình tốt nhất (MAE thấp nhất): {best_name}")
+    best_rmse = float(eval_table.iloc[0]["RMSE"])
+    print(f"\n-> Mô hình tốt nhất (MAE thấp nhất): {best_name} (RMSE={best_rmse:.3f})")
+
+    print("\n=== MỨC ĐỘ QUAN TRỌNG CỦA CÁC ĐẶC TRƯNG (Permutation Importance) ===")
+    imp_df = get_feature_importance(fitted_models[best_name], test_df[FEATURE_COLS], test_df["position"])
+    print(imp_df.to_string(index=False))
 
     # Huấn luyện lại mô hình tốt nhất trên toàn bộ dữ liệu 2024-2026 để dự đoán 2027
     best_model = fitted_models[best_name]
     best_model.fit(df[FEATURE_COLS], df["position"])
 
-    pred_2027 = predict_2027_preseason(best_model, df)
-    print(f"\n=== DỰ ĐOÁN PRE-SEASON {TARGET_SEASON} ({best_name}) ===")
-    print(pred_2027.head(15).to_string(index=False))
+    wdc_2027, wcc_2027 = predict_2027_preseason(best_model, df, rmse=best_rmse)
+    print(f"\n=== DỰ ĐOÁN TAY ĐUA (WDC) PRE-SEASON {TARGET_SEASON} ({best_name}) ===")
+    print(wdc_2027.head(15).to_string(index=False))
+
+    print(f"\n=== DỰ ĐOÁN ĐỘI ĐUA (WCC) PRE-SEASON {TARGET_SEASON} ===")
+    print(wcc_2027.to_string(index=False))

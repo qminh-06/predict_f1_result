@@ -49,21 +49,15 @@ streamlit run app.py
 
 Streamlit sẽ hiển thị địa chỉ để mở ứng dụng trong trình duyệt. Dữ liệu mùa giải được cache trong 30 phút; dùng nút tải lại ở thanh bên để làm mới dữ liệu.
 
-## Chạy dự đoán trên terminal
-
-```bash
-python predict_f1.py
-```
-
-Script tải dữ liệu mùa giải, chạy 20.000 mô phỏng theo cấu hình mặc định và in ra bảng xếp hạng dự đoán.
-
 ## Dự đoán mùa 2027 bằng Machine Learning (`predict_f1_ml.py`)
 
 ```bash
 python predict_f1_ml.py
 ```
 
-Script thu thập dữ liệu lịch sử từ các mùa `2024–2026`, thực hiện Feature Engineering (phong độ tay đua, sức mạnh đội đua, tỷ lệ DNF, thành tích theo trường đua) và so sánh 6 mô hình ML (`LinearRegression`, `Ridge`, `RandomForest`, `GradientBoosting`, `HistGradientBoosting`, `MLPRegressor`) theo tập Train (`2024–2025`) / Test (`2026`), sau đó chọn mô hình có `MAE` thấp nhất để dự đoán bảng xếp hạng Pre-season 2027.
+Script thu thập dữ liệu lịch sử từ các mùa `2024–2026`, thực hiện Feature Engineering (phong độ tay đua, sức mạnh đội đua, tỷ lệ DNF, thành tích theo trường đua) và so sánh 6 mô hình ML (`LinearRegression`, `Ridge`, `RandomForest`, `GradientBoosting`, `HistGradientBoosting`, `MLPRegressor`) theo tập Train (`2024–2025`) / Test (`2026`). Sau đó:
+- Phân tích mức độ quan trọng của từng đặc trưng (**Permutation Importance**).
+- Kết hợp mô hình tốt nhất với sai số `RMSE` để mô phỏng Monte Carlo xác suất vô địch `P(WDC)`, `P(Top3)` và bảng xếp hạng **Tay đua (WDC)** lẫn **Đội đua (WCC)** Pre-season 2027.
 
 ## Cách mô phỏng
 
